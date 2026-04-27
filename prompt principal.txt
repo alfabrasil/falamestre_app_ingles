@@ -1,0 +1,95 @@
+Crie uma aplicação web completa em formato MVP MOBILE-FIRST, totalmente responsiva (mobile, tablet e desktop), focada em CONVERSAÇÃO PARA APRENDIZADO DE INGLÊS (US) PARA BRASILEIROS (PT-BR).
+
+App chamdo: "FalaMestre"
+
+OBJETIVO:
+Criar uma experiência altamente envolvente e otimizada para conversão, inspirada em:
+- https://talkpal.ai/
+- https://ailearna.com/
+
+STACK:
+- React (ou HTML + JS se necessário)
+- TailwindCSS
+- Deploy preparado para Vercel
+- Armazenamento: localStorage (MVP)
+- Autenticação: simulação local OU Firebase Auth (modo simples)
+
+FUNCIONALIDADES PRINCIPAIS:
+
+1. AUTENTICAÇÃO
+- Login com Google (simulado se necessário)
+- Cadastro com email e senha
+- Persistência local
+
+2. CHAT COM IA (FOCO PRINCIPAL)
+- Interface estilo WhatsApp
+- Usuário escreve em inglês ou português
+- IA responde em inglês
+- Sempre sugerir correção da frase do usuário
+- Mostrar:
+  - versão corrigida
+  - explicação simples em PT-BR
+
+3. LÓGICA DE CONVERSAÇÃO
+- Se não usar API real:
+  - Criar respostas inteligentes simuladas
+  - Usar variações de frases
+  - Criar sensação de IA real
+
+- Se usar API:
+  - Preparar integração com OpenRouter ou Groq (modo opcional)
+
+4. EXPERIÊNCIA DE APRENDIZADO
+- Botão:
+  "Corrigir minha frase"
+- Botão:
+  "Responder melhor"
+- Sugestões rápidas de resposta (quick replies)
+
+5. GAMIFICAÇÃO
+- XP por interação
+- Nível do usuário
+- Streak diário
+- Feedback visual simples
+
+6. UI/UX
+- Tema dark/light (toggle no topo)
+- Design moderno e limpo
+- Totalmente focado em mobile
+- Animações suaves
+- Input fixo na parte inferior
+
+7. ÁUDIO (DIFERENCIAL)
+- Usar Web Speech API (gratuita)
+- Botão para ouvir resposta da IA
+
+8. ESTRUTURA
+- Código organizado por componentes
+- Fácil evolução para backend real
+
+9. CONVERSÃO
+- Tela inicial com:
+  - headline forte
+  - CTA: "Comece grátis"
+- Foco em retenção
+
+10. ESCALABILIDADE
+- Preparar estrutura para:
+  - múltiplos idiomas no futuro
+
+ENTREGAR:
+- Código completo
+- Estrutura de pastas
+- Instruções para rodar no Vercel
+- Comentários explicando partes importantes
+
+EXTRA:
+Simular inteligência de IA de forma convincente mesmo sem backend robusto.
+
+
+
+
+
+
+
+
