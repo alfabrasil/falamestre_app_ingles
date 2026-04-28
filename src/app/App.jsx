@@ -6,6 +6,7 @@ import ChatView from './features/chat/ChatView';
 import { TOPICS } from './constants/topics';
 import { loadChatData, saveChatData } from './lib/storage';
 import { generateGeminiResponse } from './services/gemini';
+import { getInitialOfflineSession, getOfflineGreeting, handleOfflineTurn, startOfflineReviewNow } from './offline/engine';
 
 export default function App() {
   const [view, setView] = useState('landing');
@@ -15,6 +16,8 @@ export default function App() {
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(true);
+  const [learningMode, setLearningMode] = useState('auto');
+  const [offlineSession, setOfflineSession] = useState(null);
 
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -34,6 +37,8 @@ export default function App() {
       setStreak(data.streak || 1);
       setUserName(data.userName || '');
       setTopic(data.topic || null);
+      setLearningMode(data.learningMode || 'auto');
+      setOfflineSession(data.offlineSession || null);
 
       if (data.userName && data.topic && data.messages && data.messages.length > 0) setView('chat');
       else if (data.userName) setView('topics');
@@ -44,9 +49,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    saveChatData({ messages, xp, level, streak, userName, topic });
+    saveChatData({ messages, xp, level, streak, userName, topic, learningMode, offlineSession });
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, xp, level, streak, userName, topic, isLoading]);
+  }, [messages, xp, level, streak, userName, topic, learningMode, offlineSession, isLoading]);
 
   useEffect(() => {
     if (isDarkMode) document.documentElement.classList.add('dark');
@@ -109,20 +114,78 @@ export default function App() {
     if (newXp >= level * 100) setLevel((prev) => prev + 1);
   };
 
-  const generateAIResponse = async (userText) => {
-    setIsLoading(true);
-    const userMsg = { id: Date.now().toString(), role: 'user', text: userText };
-    setMessages((prev) => [...prev, userMsg]);
-    setInputText('');
+  const pushTutorMessage = (payload) => {
+    if (!payload) return;
+    const msg = {
+      id: (Date.now() + Math.floor(Math.random() * 1000)).toString(),
+      role: 'model',
+      text: payload.text,
+      translation: payload.translation,
+      showTranslation: false,
+      correction: payload.correction || '',
+      explanation: payload.explanation || '',
+      quickReplies: payload.quickReplies || []
+    };
+    setMessages((prev) => [...prev, msg]);
+    if (payload.text) speakText(payload.text);
+  };
 
+  const handleOffline = ({ userText, seedIfMissing }) => {
+    const baseSession = seedIfMissing ? (offlineSession || getInitialOfflineSession(userName)) : offlineSession;
+    const result = userText
+      ? handleOfflineTurn({ session: baseSession, userName, userText })
+      : getOfflineGreeting(baseSession, userName);
+    setOfflineSession(result.session);
+    pushTutorMessage(result.message);
+  };
+
+  const handleReviewNow = () => {
+    const baseSession = offlineSession || getInitialOfflineSession(userName);
+    const result = startOfflineReviewNow({ session: baseSession, userName });
+    if (!result?.message) return;
+    setLearningMode('offline');
+    setOfflineSession(result.session);
+    pushTutorMessage(result.message);
+  };
+
+  const generateAIResponse = async (userText) => {
     try {
-      if (!userText || !userText.trim()) throw new Error('Mensagem vazia');
-      const ai = await generateGeminiResponse({
-        userName,
-        topicTitle: topic?.title || 'Conversação Geral',
-        messages,
-        userText
-      });
+      if (!userText || !userText.trim()) return;
+      setIsLoading(true);
+      const userMsg = { id: Date.now().toString(), role: 'user', text: userText };
+      setMessages((prev) => [...prev, userMsg]);
+      setInputText('');
+      const shouldUseOfflineFirst = learningMode === 'offline' || (learningMode === 'auto' && topic?.id === 'basics');
+      if (shouldUseOfflineFirst) {
+        handleOffline({ userText, seedIfMissing: true });
+        handleGamification();
+        return;
+      }
+
+      let ai;
+      try {
+        ai = await generateGeminiResponse({
+          userName,
+          topicTitle: topic?.title || 'Conversação Geral',
+          messages,
+          userText
+        });
+      } catch (err) {
+        const code = String(err?.code || '');
+        if (
+          code === 'RATE_LIMIT' ||
+          code === 'UPSTREAM_429' ||
+          code === 'UPSTREAM_RATE_LIMIT' ||
+          code === 'SERVER_CONFIG' ||
+          code === 'NETWORK'
+        ) {
+          setLearningMode('offline');
+          handleOffline({ userText, seedIfMissing: true });
+          handleGamification();
+          return;
+        }
+        throw err;
+      }
 
       const aiMsg = {
         id: (Date.now() + 1).toString(),
@@ -140,38 +203,51 @@ export default function App() {
       speakText(ai.reply);
     } catch (error) {
       console.error('AI Error:', error);
-      setTimeout(() => {
-        const raw = String(error?.message || '');
-        const isRateLimit = raw.toLowerCase().includes('limite') || raw.includes('429');
-        const isForbidden = raw.toLowerCase().includes('acesso negado') || raw.includes('403');
-        const fallbackText = isRateLimit
-          ? "I'm getting too many requests right now. Please wait a moment and try again."
-          : isForbidden
-            ? "I can't access the AI service right now. Please check configuration and try again."
+      const code = String(error?.code || '');
+      const raw = String(error?.message || '');
+
+      const isRateLimit = code === 'RATE_LIMIT' || code === 'UPSTREAM_429' || code === 'UPSTREAM_RATE_LIMIT';
+      const isForbidden = code === 'FORBIDDEN' || code === 'UPSTREAM_403';
+      const isServerConfig = code === 'SERVER_CONFIG';
+
+      const fallbackText = isRateLimit
+        ? "I'm getting too many requests right now. Please wait a moment and try again."
+        : isForbidden
+          ? "I can't access the AI service right now. Please check configuration and try again."
+          : isServerConfig
+            ? "I can't start the AI because the server is missing the API key."
             : 'I see! Could you elaborate a bit more on that?';
-        const fallbackTranslation = isRateLimit
-          ? 'Estou recebendo muitas solicitações agora. Aguarde um instante e tente novamente.'
-          : isForbidden
-            ? 'Não consigo acessar o serviço de IA agora. Verifique a configuração e tente novamente.'
+
+      const fallbackTranslation = isRateLimit
+        ? 'Estou recebendo muitas solicitações agora. Aguarde um instante e tente novamente.'
+        : isForbidden
+          ? 'Não consigo acessar o serviço de IA agora. Verifique a configuração e tente novamente.'
+          : isServerConfig
+            ? 'Não consigo usar a IA porque o servidor está sem a chave de API.'
             : 'Entendo! Você poderia elaborar um pouco mais sobre isso?';
-        const fallbackExplanation = isRateLimit
-          ? 'Muitas requisições em pouco tempo (rate limit). Aguarde alguns segundos e tente novamente.'
-          : isForbidden
-            ? 'Acesso negado (403). Em produção, confira a variável GEMINI_API_KEY e as restrições da chave.'
-            : 'Erro temporário. Verifique sua conexão e tente novamente.';
-        const fallbackMsg = {
-          id: Date.now().toString(),
-          role: 'model',
-          text: fallbackText,
-          translation: fallbackTranslation,
-          showTranslation: false,
-          correction: '',
-          explanation: fallbackExplanation
-        };
-        setMessages((prev) => [...prev, fallbackMsg]);
-        speakText(fallbackMsg.text);
-        setIsLoading(false);
-      }, 1000);
+
+      const fallbackExplanation = isRateLimit
+        ? 'Muitas requisições em pouco tempo (rate limit). Aguarde alguns segundos e tente novamente.'
+        : isForbidden
+          ? 'Acesso negado (403). Confira as restrições da chave e permissões.'
+          : isServerConfig
+            ? 'Crie um arquivo .env na raiz com GEMINI_API_KEY=... e reinicie o npm run dev.'
+            : raw
+              ? `Erro ao responder: ${raw}`
+              : 'Erro temporário. Verifique sua conexão e tente novamente.';
+
+      const fallbackMsg = {
+        id: Date.now().toString(),
+        role: 'model',
+        text: fallbackText,
+        translation: fallbackTranslation,
+        showTranslation: false,
+        correction: '',
+        explanation: fallbackExplanation
+      };
+
+      setMessages((prev) => [...prev, fallbackMsg]);
+      speakText(fallbackMsg.text);
     } finally {
       setIsLoading(false);
     }
@@ -185,6 +261,7 @@ export default function App() {
 
   const handleSelectTopic = (selected) => {
     setTopic(selected);
+    setLearningMode((prev) => (prev === 'offline' ? 'offline' : 'auto'));
     const greetingMsg = selected.greeting.replace('{name}', userName);
     const greetingTranslationMsg = selected.greetingTranslation.replace('{name}', userName);
 
@@ -200,6 +277,13 @@ export default function App() {
     ]);
     setView('chat');
     setTimeout(() => speakText(greetingMsg), 500);
+
+    if (selected.id === 'basics') {
+      setLearningMode('offline');
+      const { session, message } = getOfflineGreeting(getInitialOfflineSession(userName), userName);
+      setOfflineSession(session);
+      setTimeout(() => pushTutorMessage(message), 650);
+    }
   };
 
   const toggleTranslation = (id) => {
@@ -213,6 +297,8 @@ export default function App() {
     setTopic(null);
     window.speechSynthesis.cancel();
     setIsSpeaking(false);
+    setOfflineSession(null);
+    setLearningMode('auto');
     setView('topics');
   };
 
@@ -244,7 +330,9 @@ export default function App() {
       isDarkMode={isDarkMode}
       onToggleTheme={() => setIsDarkMode((v) => !v)}
       onReset={resetProgress}
-      topicTitle={topic?.title}
+      topicTitle={`${topic?.title || ''}${learningMode === 'offline' ? ' (Offline)' : ''}`}
+      offlineSession={learningMode === 'offline' ? offlineSession : null}
+      onReviewNow={handleReviewNow}
       streak={streak}
       level={level}
       messages={messages}
