@@ -6,7 +6,12 @@ import ChatView from './features/chat/ChatView';
 import { TOPICS } from './constants/topics';
 import { loadChatData, saveChatData } from './lib/storage';
 import { generateGeminiResponse } from './services/gemini';
-import { getInitialOfflineSession, getOfflineGreeting, handleOfflineTurn, startOfflineReviewNow } from './offline/engine';
+import {
+  getInitialOfflineSession,
+  getOfflineGreeting,
+  handleOfflineTurn,
+  startOfflineReviewNow
+} from './offline/engine.js';
 
 export default function App() {
   const [view, setView] = useState('landing');

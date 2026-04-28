@@ -23,32 +23,56 @@ export async function generateGeminiResponse({ userName, topicTitle, messages, u
   const safeUserName = clampString(userName, 40);
   const safeTopicTitle = clampString(topicTitle, 60) || 'Conversação Geral';
   const safeUserText = clampString(userText, 600);
-  if (!safeUserText) throw new Error('Empty message');
+  if (!safeUserText) {
+    const error = new Error('Mensagem vazia');
+    error.code = 'EMPTY_MESSAGE';
+    error.statusCode = 400;
+    throw error;
+  }
 
   const safeMessages = normalizeMessages(messages);
 
-  const response = await fetch('/api/gemini', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      userName: safeUserName,
-      topicTitle: safeTopicTitle,
-      messages: safeMessages,
-      userText: safeUserText
-    })
-  });
+  let response;
+  try {
+    response = await fetch('/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userName: safeUserName,
+        topicTitle: safeTopicTitle,
+        messages: safeMessages,
+        userText: safeUserText
+      })
+    });
+  } catch {
+    const error = new Error('Falha de rede ao chamar /api/gemini');
+    error.code = 'NETWORK';
+    error.statusCode = 0;
+    throw error;
+  }
 
   if (!response.ok) {
     const err = await response.json().catch(() => null);
     const message = err?.error ? String(err.error) : 'API Error';
-    throw new Error(message);
+    const error = new Error(message);
+    error.code = err?.code ? String(err.code) : 'API_ERROR';
+    error.statusCode = response.status;
+    throw error;
   }
 
   const data = await response.json();
+  const reply = clampString(data.reply, 800);
+  const translation = clampString(data.translation, 1200);
+  if (!reply || !translation) {
+    const error = new Error('Resposta inválida do servidor');
+    error.code = 'BAD_RESPONSE';
+    error.statusCode = 502;
+    throw error;
+  }
 
   return {
-    reply: clampString(data.reply, 800),
-    translation: clampString(data.translation, 1200),
+    reply,
+    translation,
     correction: clampString(data.correction || '', 800),
     explanation: clampString(data.explanation || '', 1000),
     quickReplies: Array.isArray(data.quickReplies)

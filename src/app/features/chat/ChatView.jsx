@@ -13,12 +13,15 @@ import {
   Trophy,
   Volume2
 } from 'lucide-react';
+import OfflineProgressPanel from './OfflineProgressPanel';
 
 export default function ChatView({
   isDarkMode,
   onToggleTheme,
   onReset,
   topicTitle,
+  offlineSession,
+  onReviewNow,
   streak,
   level,
   messages,
@@ -107,6 +110,7 @@ export default function ChatView({
       </div>
 
       <main className="flex-1 overflow-y-auto p-4 space-y-6 scroll-smooth pb-10">
+        {offlineSession && <OfflineProgressPanel isDarkMode={isDarkMode} session={offlineSession} onReviewNow={onReviewNow} />}
         {messages.map((msg, index) => (
           <div key={msg.id || index} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'} animate-in fade-in slide-in-from-bottom-2 duration-300`}>
             <div
